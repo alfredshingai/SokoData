@@ -17,8 +17,7 @@ def aid_annual(
     offset: int = Query(default=0, ge=0),
 ):
     sql = (
-        "SELECT date, country, net_oda_usd, oda_pct_gni, oda_per_capita_usd, source "
-        "FROM aid_annual"
+        "SELECT date, country, net_oda_usd, oda_pct_gni, oda_per_capita_usd, source FROM aid_annual"
     )
     params: list = []
     if country:

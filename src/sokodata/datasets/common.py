@@ -56,9 +56,7 @@ def replace_country_rows(
 ) -> int:
     """Delete only the countries present in *df* (or *country*) and insert *df*."""
     codes = (
-        sorted({str(c) for c in df["country"].dropna().unique()})
-        if "country" in df.columns
-        else []
+        sorted({str(c) for c in df["country"].dropna().unique()}) if "country" in df.columns else []
     )
     if not codes and country:
         codes = [normalize_country(country)]
