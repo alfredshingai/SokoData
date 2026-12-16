@@ -8,6 +8,9 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from sokodata.config import normalize_country
+from sokodata.datasets.indicators.fetch import WDI_SDG_INDICATORS
+
 router = APIRouter(tags=["export"], prefix="/export")
 
 logger = logging.getLogger(__name__)
@@ -35,14 +38,21 @@ DATASET_TABLES = {
             "country",
         ],
     ),
-    "economy_rates": ("economy_rates", ["date", "rate", "source"]),
-    "economy_cpi": ("economy_cpi", ["date", "cpi", "inflation_yoy", "inflation_mom", "source"]),
-    "economy_fuel": ("economy_fuel", ["date", "fuel_type", "price", "currency", "source"]),
+    "economy_rates": ("economy_rates", ["date", "country", "rate", "source"]),
+    "economy_cpi": (
+        "economy_cpi",
+        ["date", "country", "cpi", "inflation_yoy", "inflation_mom", "source"],
+    ),
+    "economy_fuel": (
+        "economy_fuel",
+        ["date", "country", "fuel_type", "price", "currency", "source"],
+    ),
     "climate_daily": (
         "climate_daily",
         [
             "date",
             "admin1",
+            "country",
             "latitude",
             "longitude",
             "tmean_c",
@@ -57,6 +67,7 @@ DATASET_TABLES = {
         [
             "date",
             "admin1",
+            "country",
             "latitude",
             "longitude",
             "tmean_c",
@@ -66,17 +77,32 @@ DATASET_TABLES = {
             "source",
         ],
     ),
-    "demo_annual": ("demo_annual", ["date", "population", "pop_growth_pct", "urban_pct", "source"]),
-    "demo_census": ("demo_census", ["admin1", "population", "male", "female", "source"]),
+    "demo_annual": (
+        "demo_annual",
+        ["date", "country", "population", "pop_growth_pct", "urban_pct", "source"],
+    ),
+    "demo_census": (
+        "demo_census",
+        ["admin1", "country", "population", "male", "female", "source"],
+    ),
     "agri_annual": (
         "agri_annual",
-        ["date", "cereal_yield_kg_ha", "agri_gdp_pct", "food_prod_idx", "crop_prod_idx", "source"],
+        [
+            "date",
+            "country",
+            "cereal_yield_kg_ha",
+            "agri_gdp_pct",
+            "food_prod_idx",
+            "crop_prod_idx",
+            "source",
+        ],
     ),
-    "agri_fao_maize": ("agri_fao_maize", ["date", "maize_tonnes", "source"]),
+    "agri_fao_maize": ("agri_fao_maize", ["date", "country", "maize_tonnes", "source"]),
     "health_annual": (
         "health_annual",
         [
             "date",
+            "country",
             "infant_mort_per_1k",
             "under5_mort_per_1k",
             "measles_imm_pct",
@@ -88,6 +114,7 @@ DATASET_TABLES = {
         "education_annual",
         [
             "date",
+            "country",
             "primary_ner_pct",
             "secondary_ner_pct",
             "adult_literacy_pct",
@@ -99,6 +126,7 @@ DATASET_TABLES = {
         "energy_annual",
         [
             "date",
+            "country",
             "elec_access_pct",
             "elec_use_kwh_pc",
             "energy_imports_pct",
@@ -110,6 +138,7 @@ DATASET_TABLES = {
         "water_annual",
         [
             "date",
+            "country",
             "safe_water_pct",
             "safe_sanitation_pct",
             "basic_water_pct",
@@ -119,16 +148,24 @@ DATASET_TABLES = {
     ),
     "transport_annual": (
         "transport_annual",
-        ["date", "air_departures", "rail_km", "road_km", "internet_use_pct", "source"],
+        ["date", "country", "air_departures", "rail_km", "road_km", "internet_use_pct", "source"],
     ),
     "mining_annual": (
         "mining_annual",
-        ["date", "mineral_rents_pct_gdp", "ore_metal_exports_pct", "fuel_exports_pct", "source"],
+        [
+            "date",
+            "country",
+            "mineral_rents_pct_gdp",
+            "ore_metal_exports_pct",
+            "fuel_exports_pct",
+            "source",
+        ],
     ),
     "governance_annual": (
         "governance_annual",
         [
             "date",
+            "country",
             "property_rights_cpia",
             "transparency_cpia",
             "women_parliament_pct",
@@ -141,6 +178,7 @@ DATASET_TABLES = {
         "trade_annual",
         [
             "date",
+            "country",
             "exports_pct_gdp",
             "imports_pct_gdp",
             "merch_exports_usd",
@@ -152,6 +190,7 @@ DATASET_TABLES = {
         "labour_annual",
         [
             "date",
+            "country",
             "unemployment_pct",
             "unemployment_national_pct",
             "labour_force_participation_pct",
@@ -161,12 +200,13 @@ DATASET_TABLES = {
     ),
     "environment_annual": (
         "environment_annual",
-        ["date", "co2_per_capita_t", "forest_pct", "pm25_ug_m3", "forest_km2", "source"],
+        ["date", "country", "co2_per_capita_t", "forest_pct", "pm25_ug_m3", "forest_km2", "source"],
     ),
     "poverty_annual": (
         "poverty_annual",
         [
             "date",
+            "country",
             "extreme_poverty_pct",
             "gini_index",
             "national_poverty_pct",
@@ -178,6 +218,7 @@ DATASET_TABLES = {
         "ict_annual",
         [
             "date",
+            "country",
             "internet_users_pct",
             "cell_subs_per_100",
             "fixed_broadband_per_100",
@@ -189,6 +230,7 @@ DATASET_TABLES = {
         "finance_annual",
         [
             "date",
+            "country",
             "domestic_credit_pct_gdp",
             "remittances_usd",
             "private_credit_pct_gdp",
@@ -198,16 +240,24 @@ DATASET_TABLES = {
     ),
     "tourism_annual": (
         "tourism_annual",
-        ["date", "tourist_arrivals", "tourism_receipts_usd", "tourism_expenditure_usd", "source"],
+        [
+            "date",
+            "country",
+            "tourist_arrivals",
+            "tourism_receipts_usd",
+            "tourism_expenditure_usd",
+            "source",
+        ],
     ),
     "aid_annual": (
         "aid_annual",
-        ["date", "net_oda_usd", "oda_pct_gni", "oda_per_capita_usd", "source"],
+        ["date", "country", "net_oda_usd", "oda_pct_gni", "oda_per_capita_usd", "source"],
     ),
     "gender_annual": (
         "gender_annual",
         [
             "date",
+            "country",
             "women_parliament_pct",
             "female_lfpr_pct",
             "primary_parity_index",
@@ -216,6 +266,10 @@ DATASET_TABLES = {
         ],
     ),
     "geospatial_metadata": ("geospatial_metadata", ["name", "format", "url", "source"]),
+    "indicators_annual": (
+        "indicators_annual",
+        ["date", "country", "source", *WDI_SDG_INDICATORS],
+    ),
 }
 
 
@@ -254,10 +308,10 @@ def _build_query(
     if country:
         if "country" in available:
             where_clauses.append("country = ?")
-            params.append(country.upper())
+            params.append(normalize_country(country))
         elif "countryiso3" in available:
             where_clauses.append("countryiso3 = ?")
-            params.append(country.upper())
+            params.append(normalize_country(country))
     if "commodity_id" in available and "commodity_id" in request.query_params:
         where_clauses.append("commodity_id = ?")
         params.append(int(request.query_params["commodity_id"]))

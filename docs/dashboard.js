@@ -160,6 +160,7 @@ const DATASET_ENDPOINTS = {
   tourism: [{ label: "Annual", path: "/v1/tourism/annual?limit=500" }],
   aid: [{ label: "Annual", path: "/v1/aid/annual?limit=500" }],
   gender: [{ label: "Annual", path: "/v1/gender/annual?limit=500" }],
+  indicators: [{ label: "SDG/NDP indicators", path: "/v1/indicators/annual?limit=500" }],
   geospatial: [{ label: "Boundaries metadata", path: "/v1/geospatial/boundaries" }, { label: "Markets GeoJSON", path: "/v1/geospatial/markets/geojson" }],
 };
 

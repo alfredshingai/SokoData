@@ -30,7 +30,7 @@ def run_etl(
 
     conn = connect(db_path)
     try:
-        counts = load_tables(conn, daily, monthly)
+        counts = load_tables(conn, daily, monthly, country=country)
     finally:
         conn.close()
     log.info("climate loaded %s into %s", counts, db_path)

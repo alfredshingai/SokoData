@@ -23,7 +23,7 @@ def run_etl(
 
     conn = connect(db_path)
     try:
-        counts = load_tables(conn, rates, cpi, fuel)
+        counts = load_tables(conn, rates, cpi, fuel, country=country)
     finally:
         conn.close()
     log.info("economy loaded %s into %s", counts, db_path)

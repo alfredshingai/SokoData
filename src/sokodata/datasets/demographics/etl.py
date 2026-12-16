@@ -21,7 +21,7 @@ def run_etl(
     census = clean_census(raw["census"])
     conn = connect(db_path)
     try:
-        counts = load_tables(conn, annual, census)
+        counts = load_tables(conn, annual, census, country=country)
     finally:
         conn.close()
     log.info("demographics loaded %s into %s", counts, db_path)

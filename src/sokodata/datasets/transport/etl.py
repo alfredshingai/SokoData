@@ -20,7 +20,7 @@ def run_etl(
     annual = clean_annual(raw["annual"])
     conn = connect(db_path)
     try:
-        counts = load_tables(conn, annual)
+        counts = load_tables(conn, annual, country=country)
     finally:
         conn.close()
     log.info("transport loaded %s into %s", counts, db_path)

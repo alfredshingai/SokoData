@@ -5,28 +5,37 @@ from pathlib import Path
 
 import pandas as pd
 
+from sokodata.datasets.common import (
+    init_country_schema,
+    prepare_frame,
+    replace_country_rows,
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS economy_rates (
-    date   TEXT NOT NULL,
-    rate   REAL NOT NULL,
-    source TEXT NOT NULL,
-    PRIMARY KEY (date, source)
+    date    TEXT NOT NULL,
+    country TEXT NOT NULL,
+    rate    REAL NOT NULL,
+    source  TEXT NOT NULL,
+    PRIMARY KEY (date, country, source)
 );
 CREATE TABLE IF NOT EXISTS economy_cpi (
     date            TEXT NOT NULL,
+    country         TEXT NOT NULL,
     cpi             REAL,
     inflation_yoy   REAL,
     inflation_mom   REAL,
     source          TEXT NOT NULL,
-    PRIMARY KEY (date, source)
+    PRIMARY KEY (date, country, source)
 );
 CREATE TABLE IF NOT EXISTS economy_fuel (
     date      TEXT NOT NULL,
+    country   TEXT NOT NULL,
     fuel_type TEXT NOT NULL,
     price     REAL NOT NULL,
     currency  TEXT NOT NULL,
     source    TEXT NOT NULL,
-    PRIMARY KEY (date, fuel_type, source)
+    PRIMARY KEY (date, country, fuel_type, source)
 );
 CREATE TABLE IF NOT EXISTS dataset_meta (
     dataset_id TEXT PRIMARY KEY,
@@ -43,8 +52,11 @@ def connect(db_path: Path | str, **kwargs) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    conn.commit()
+    init_country_schema(
+        conn,
+        SCHEMA,
+        ("economy_rates", "economy_cpi", "economy_fuel"),
+    )
 
 
 def load_tables(
@@ -52,25 +64,18 @@ def load_tables(
     rates: pd.DataFrame,
     cpi: pd.DataFrame,
     fuel: pd.DataFrame,
+    country: str | None = None,
 ) -> dict[str, int]:
     init_schema(conn)
-    # Normalize dates to ISO
-    for df in (rates, cpi, fuel):
-        if not df.empty and "date" in df.columns:
-            df["date"] = pd.to_datetime(df["date"]).dt.date.astype(str)
-
+    rates = prepare_frame(rates, country)
+    cpi = prepare_frame(cpi, country)
+    fuel = prepare_frame(fuel, country)
     try:
-        conn.execute("DELETE FROM economy_rates")
-        conn.execute("DELETE FROM economy_cpi")
-        conn.execute("DELETE FROM economy_fuel")
-        if not rates.empty:
-            rates.to_sql("economy_rates", conn, if_exists="append", index=False)
-        if not cpi.empty:
-            cpi.to_sql("economy_cpi", conn, if_exists="append", index=False)
-        if not fuel.empty:
-            fuel.to_sql("economy_fuel", conn, if_exists="append", index=False)
+        n_rates = replace_country_rows(conn, "economy_rates", rates, country)
+        n_cpi = replace_country_rows(conn, "economy_cpi", cpi, country)
+        n_fuel = replace_country_rows(conn, "economy_fuel", fuel, country)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return {"rates": len(rates), "cpi": len(cpi), "fuel": len(fuel)}
+    return {"rates": n_rates, "cpi": n_cpi, "fuel": n_fuel}

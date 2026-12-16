@@ -1,6 +1,8 @@
 """Indicators endpoints."""
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from sokodata.config import normalize_country
 
 router = APIRouter(prefix="/indicators", tags=["indicators"])
 
@@ -8,28 +10,45 @@ router = APIRouter(prefix="/indicators", tags=["indicators"])
 @router.get("/annual")
 def indicators_annual(
     request: Request,
-    country: str | None = Query(default=None, max_length=3, description="Country ISO3 code"),
-    indicator: str | None = Query(default=None, description="Specific indicator code"),
+    country: str | None = Query(
+        default=None, max_length=3, description="Country ISO2 or ISO3 code"
+    ),
+    indicator: str | None = Query(
+        default=None, max_length=64, description="Specific indicator code/column"
+    ),
     limit: int = Query(default=100, ge=1, le=5000),
     offset: int = Query(default=0, ge=0),
 ):
     """Get annual SDG/NDP indicators."""
-    sql = "SELECT * FROM indicators_annual"
-    params = []
-    clauses = []
+    conn = request.app.state.conn
+    try:
+        available = {
+            row[1] for row in conn.execute("PRAGMA table_info(indicators_annual)").fetchall()
+        }
+    except Exception:
+        return []
+    if not available:
+        return []
+
+    select_cols = "*"
+    clauses: list[str] = []
+    params: list = []
+    if indicator:
+        if indicator not in available:
+            raise HTTPException(status_code=404, detail=f"indicator {indicator} not found")
+        select_cols = f'date, country, source, "{indicator}"'
+        clauses.append(f'"{indicator}" IS NOT NULL')
     if country:
         clauses.append("country = ?")
-        params.append(country.upper())
-    if indicator:
-        # Would need to know column name - for now skip
-        pass
-    sql = "SELECT * FROM indicators_annual"
+        params.append(normalize_country(country))
+
+    sql = f"SELECT {select_cols} FROM indicators_annual"
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY date DESC LIMIT ? OFFSET ?"
-    params = [limit, offset]
+    params.extend([limit, offset])
     try:
-        rows = request.app.state.conn.execute(sql, params).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     except Exception:
         return []
     return [dict(r) for r in rows]

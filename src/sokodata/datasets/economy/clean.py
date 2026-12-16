@@ -32,11 +32,21 @@ def clean_cpi(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return df
     out = df.copy()
-    out["date"] = pd.to_datetime(out["date"], errors="coerce")
+    if "date" in out.columns:
+        out["date"] = pd.to_datetime(out["date"], errors="coerce")
+    else:
+        out["date"] = pd.NaT
     for col in ("cpi", "inflation_yoy", "inflation_mom"):
         if col in out.columns:
             out[col] = pd.to_numeric(out[col], errors="coerce")
+        else:
+            out[col] = None
+    if "source" not in out.columns:
+        out["source"] = "unknown"
     out["source"] = out["source"].astype("string").str.strip()
+    # Project to the warehouse columns: scraped PDF tables carry arbitrary
+    # columns of their own which would break the INSERT.
+    out = out[["date", "cpi", "inflation_yoy", "inflation_mom", "source"]]
     out = out.dropna(subset=["date"])
     out = out.drop_duplicates(subset=["date", "source"], keep="last")
     out = out.sort_values("date").reset_index(drop=True)

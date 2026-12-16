@@ -21,7 +21,7 @@ def run_etl(
     fao = clean_fao(raw["fao_maize"])
     conn = connect(db_path)
     try:
-        counts = load_tables(conn, annual, fao)
+        counts = load_tables(conn, annual, fao, country=country)
     finally:
         conn.close()
     log.info("agriculture loaded %s into %s", counts, db_path)

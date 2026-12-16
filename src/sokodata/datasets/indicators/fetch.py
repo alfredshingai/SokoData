@@ -9,7 +9,7 @@ import logging
 
 import pandas as pd
 
-from sokodata.config import get_wb_country
+from sokodata.config import get_wb_country, resolve_iso3
 from sokodata.core.fetch import fetch_json
 
 log = logging.getLogger(__name__)
@@ -87,21 +87,24 @@ def _fetch_wdi_indicator(indicator: str, country: str) -> pd.DataFrame:
 
 def fetch_wdi_sdg(country: str = "ZW") -> pd.DataFrame:
     """Fetch all SDG indicators from World Bank for a country."""
-    dfs = []
-    for indicator, col_name in WDI_SDG_INDICATORS.items():
-        df = _fetch_wdi_indicator(col_name, country)
-        if not df.empty:
-            df = df.rename(columns={"value": indicator})
-            dfs.append(df)
+    frames = []
+    for indicator, code in WDI_SDG_INDICATORS.items():
+        df = _fetch_wdi_indicator(code, country)
+        if df.empty:
+            continue
+        # Keep only date + the indicator's value column: the per-request
+        # 'indicator'/'source' metadata columns would collide on merge and
+        # leak indicator_x / source_y columns into the warehouse.
+        frames.append(df[["date", "value"]].rename(columns={"value": indicator}))
 
-    if not dfs:
-        return pd.DataFrame(columns=["date", "country"])
+    if not frames:
+        return pd.DataFrame(columns=["date", "country", "source"])
 
-    out = dfs[0]
-    for df in dfs[1:]:
+    out = frames[0]
+    for df in frames[1:]:
         out = out.merge(df, on="date", how="outer")
     out = out.sort_values("date").reset_index(drop=True)
-    out["country"] = country
+    out["country"] = resolve_iso3(country)
     out["source"] = "World Bank WDI SDG"
     return out
 
@@ -109,8 +112,9 @@ def fetch_wdi_sdg(country: str = "ZW") -> pd.DataFrame:
 def fetch_unsd_sdg(country: str = "ZW") -> pd.DataFrame:
     """Fetch SDG data from UNSD SDG API."""
     try:
-        # UNSD SDG API for a specific country
-        url = f"https://unstats.un.org/SDGAPI/v1/sdg/Series/Data?series=ALL&area={country}"
+        # UNSD SDG API for a specific country (area is ISO3)
+        iso3 = resolve_iso3(country)
+        url = f"https://unstats.un.org/SDGAPI/v1/sdg/Series/Data?series=ALL&area={iso3}"
         data = fetch_json(url)
         # Parse UNSD format
         rows = []
@@ -126,7 +130,7 @@ def fetch_unsd_sdg(country: str = "ZW") -> pd.DataFrame:
         df = pd.DataFrame(rows)
         if not df.empty:
             df["date"] = pd.to_datetime(df["date"])
-            df["country"] = country
+            df["country"] = iso3
         return df
     except Exception as e:
         log.warning("UNSD SDG fetch failed: %s", e)

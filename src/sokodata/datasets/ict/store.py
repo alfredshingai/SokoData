@@ -5,14 +5,22 @@ from pathlib import Path
 
 import pandas as pd
 
+from sokodata.datasets.common import (
+    init_country_schema,
+    prepare_frame,
+    replace_country_rows,
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ict_annual (
-    date                  TEXT PRIMARY KEY,
-    internet_users_pct    REAL,
-    cell_subs_per_100     REAL,
-    fixed_broadband_per_100 REAL,
-    tel_lines_per_100     REAL,
-    source                TEXT NOT NULL
+    date                     TEXT NOT NULL,
+    country                  TEXT NOT NULL,
+    internet_users_pct       REAL,
+    cell_subs_per_100        REAL,
+    fixed_broadband_per_100  REAL,
+    tel_lines_per_100        REAL,
+    source                   TEXT NOT NULL,
+    PRIMARY KEY (date, country)
 );
 """
 
@@ -24,20 +32,18 @@ def connect(db_path: Path | str, **kwargs) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    conn.commit()
+    init_country_schema(conn, SCHEMA, ("ict_annual",))
 
 
-def load_tables(conn: sqlite3.Connection, annual: pd.DataFrame) -> dict[str, int]:
+def load_tables(
+    conn: sqlite3.Connection, annual: pd.DataFrame, country: str | None = None
+) -> dict[str, int]:
     init_schema(conn)
-    if not annual.empty and "date" in annual.columns:
-        annual["date"] = pd.to_datetime(annual["date"]).dt.date.astype(str)
+    annual = prepare_frame(annual, country)
     try:
-        conn.execute("DELETE FROM ict_annual")
-        if not annual.empty:
-            annual.to_sql("ict_annual", conn, if_exists="append", index=False)
+        n = replace_country_rows(conn, "ict_annual", annual, country)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return {"annual": len(annual)}
+    return {"annual": n}

@@ -5,20 +5,30 @@ from pathlib import Path
 
 import pandas as pd
 
+from sokodata.datasets.common import (
+    init_country_schema,
+    prepare_frame,
+    replace_country_rows,
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS demo_annual (
-    date            TEXT PRIMARY KEY,
+    date            TEXT NOT NULL,
+    country         TEXT NOT NULL,
     population      REAL,
     pop_growth_pct  REAL,
     urban_pct       REAL,
-    source          TEXT NOT NULL
+    source          TEXT NOT NULL,
+    PRIMARY KEY (date, country)
 );
 CREATE TABLE IF NOT EXISTS demo_census (
-    admin1     TEXT PRIMARY KEY,
-    population REAL NOT NULL,
-    male       REAL,
-    female     REAL,
-    source     TEXT NOT NULL
+    admin1      TEXT NOT NULL,
+    country     TEXT NOT NULL,
+    population  REAL NOT NULL,
+    male        REAL,
+    female      REAL,
+    source      TEXT NOT NULL,
+    PRIMARY KEY (admin1, country)
 );
 CREATE INDEX IF NOT EXISTS idx_demo_annual_date ON demo_annual(date);
 """
@@ -31,26 +41,23 @@ def connect(db_path: Path | str, **kwargs) -> sqlite3.Connection:
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    conn.commit()
+    init_country_schema(conn, SCHEMA, ("demo_annual", "demo_census"))
 
 
 def load_tables(
-    conn: sqlite3.Connection, annual: pd.DataFrame, census: pd.DataFrame
+    conn: sqlite3.Connection,
+    annual: pd.DataFrame,
+    census: pd.DataFrame,
+    country: str | None = None,
 ) -> dict[str, int]:
     init_schema(conn)
-    for df in (annual,):
-        if not df.empty and "date" in df.columns:
-            df["date"] = pd.to_datetime(df["date"]).dt.date.astype(str)
+    annual = prepare_frame(annual, country)
+    census = prepare_frame(census, country)
     try:
-        conn.execute("DELETE FROM demo_annual")
-        conn.execute("DELETE FROM demo_census")
-        if not annual.empty:
-            annual.to_sql("demo_annual", conn, if_exists="append", index=False)
-        if not census.empty:
-            census.to_sql("demo_census", conn, if_exists="append", index=False)
+        n_annual = replace_country_rows(conn, "demo_annual", annual, country)
+        n_census = replace_country_rows(conn, "demo_census", census, country)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
-    return {"annual": len(annual), "census": len(census)}
+    return {"annual": n_annual, "census": n_census}

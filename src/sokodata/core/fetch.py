@@ -15,6 +15,8 @@ import json
 import logging
 import re
 import shutil
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -23,6 +25,39 @@ import pandas as pd
 from sokodata.config import REQUEST_TIMEOUT, USER_AGENT
 
 log = logging.getLogger(__name__)
+
+# Transient upstream failures (World Bank 502/503/429, network blips) get
+# retried with exponential backoff. Other 4xx responses are permanent and
+# raise immediately so a wrong URL still fails fast.
+RETRY_ATTEMPTS = 3
+RETRY_BACKOFF = 2.0
+
+
+def _is_transient(e: Exception) -> bool:
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code == 429 or 500 <= e.code < 600
+    return isinstance(e, urllib.error.URLError | TimeoutError | ConnectionError)
+
+
+def _urlopen(req: urllib.request.Request):
+    """urlopen with retries for transient network / 5xx failures."""
+    for attempt in range(1, RETRY_ATTEMPTS + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT)
+        except Exception as e:
+            if attempt == RETRY_ATTEMPTS or not _is_transient(e):
+                raise
+            delay = RETRY_BACKOFF * 2 ** (attempt - 1)
+            log.warning(
+                "HTTP attempt %d/%d failed for %s: %s; retrying in %.0fs",
+                attempt,
+                RETRY_ATTEMPTS,
+                req.full_url,
+                e,
+                delay,
+            )
+            time.sleep(delay)
+    raise RuntimeError("unreachable")  # pragma: no cover
 
 
 def download(url: str, dest: Path, headers: dict | None = None) -> Path:
@@ -34,7 +69,7 @@ def download(url: str, dest: Path, headers: dict | None = None) -> Path:
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)
     log.info("downloading %s", url)
-    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp, open(tmp, "wb") as out:
+    with _urlopen(req) as resp, open(tmp, "wb") as out:
         shutil.copyfileobj(resp, out)
     tmp.replace(dest)
     log.info("saved %s (%d bytes)", dest, dest.stat().st_size)
@@ -42,13 +77,18 @@ def download(url: str, dest: Path, headers: dict | None = None) -> Path:
 
 
 def fetch_json(url: str, headers: dict | None = None) -> dict | list:
-    """GET JSON from an open API (World Bank, Open-Meteo, etc.)."""
+    """GET JSON from an open API (World Bank, Open-Meteo, etc.).
+
+    Transient failures (5xx / 429 / network errors) are retried with
+    exponential backoff so a flaky upstream doesn't silently produce an
+    empty dataset for the whole ETL run.
+    """
     req_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)
     log.info("fetch_json %s", url)
-    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+    with _urlopen(req) as resp:
         return json.loads(resp.read().decode())
 
 

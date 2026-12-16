@@ -81,6 +81,7 @@ def freshness(request: Request):
         "aid_annual",
         "gender_annual",
         "geospatial_metadata",
+        "indicators_annual",
     ]
     result = {}
     for table in tables:
@@ -138,6 +139,7 @@ def freshness_summary(request: Request):
         "aid_annual",
         "gender_annual",
         "geospatial_metadata",
+        "indicators_annual",
     ]
     total_rows = 0
     tables_with_data = 0

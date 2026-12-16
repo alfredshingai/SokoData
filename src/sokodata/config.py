@@ -375,11 +375,13 @@ COUNTRIES = {
 
 
 def get_country_config(country: str = DEFAULT_COUNTRY) -> dict:
-    """Get configuration for a specific country."""
+    """Get configuration for a specific country (ISO2 or ISO3)."""
     # Handle Path objects passed by mistake
     if hasattr(country, "name"):
         country = str(country)
-    key = str(country).upper()
+    key = str(country).strip().upper()
+    if key not in COUNTRIES and len(key) == 3:
+        key = next((k for k, cfg in COUNTRIES.items() if cfg["iso3"] == key), key)
     if key not in COUNTRIES:
         raise ValueError(f"Unknown country {country!r}. Configured: {', '.join(sorted(COUNTRIES))}")
     return COUNTRIES[key]
@@ -433,6 +435,14 @@ def resolve_iso3(country: str) -> str:
     if len(code) == 2:
         return get_country_config(code)["iso3"]
     return code
+
+
+def normalize_country(country: str) -> str:
+    """Normalize ISO2/ISO3 input to ISO3; unknown codes pass through uppercased."""
+    try:
+        return resolve_iso3(country)
+    except ValueError:
+        return str(country).strip().upper()
 
 
 # Attribution required by CC BY-IGO; surfaced in /health and the README.

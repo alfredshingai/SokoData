@@ -2,21 +2,32 @@
 
 from fastapi import APIRouter, Query, Request
 
+from sokodata.config import normalize_country
+
 router = APIRouter(tags=["transport"])
 
 
 @router.get("/transport/annual")
 def transport_annual(
     request: Request,
+    country: str | None = Query(
+        default=None, max_length=3, description="Country ISO2 or ISO3 code"
+    ),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ):
     sql = (
-        "SELECT date, air_departures, rail_km, road_km, internet_use_pct, source FROM "
-        "transport_annual ORDER BY date DESC LIMIT ? OFFSET ?"
+        "SELECT date, country, air_departures, rail_km, road_km, internet_use_pct, source "
+        "FROM transport_annual"
     )
+    params: list = []
+    if country:
+        sql += " WHERE country = ?"
+        params.append(normalize_country(country))
+    sql += " ORDER BY date DESC LIMIT ? OFFSET ?"
+    params += [limit, offset]
     try:
-        rows = request.app.state.conn.execute(sql, (limit, offset)).fetchall()
+        rows = request.app.state.conn.execute(sql, params).fetchall()
     except Exception:
         return []
     return [dict(r) for r in rows]

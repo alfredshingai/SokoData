@@ -8,7 +8,7 @@
 [![CI](https://github.com/alfredshingai/sokodata/actions/workflows/ci.yml/badge.svg)](https://github.com/alfredshingai/sokodata/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13%20%7C%203.14-blue)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-59%20passed-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-70%20passed-brightgreen)](#development)
 [![DPG](https://img.shields.io/badge/Digital%20Public%20Good-compliant-blue)](https://digitalpublicgoods.net/standard/)
 
 ## Why
@@ -133,6 +133,7 @@ $ curl sokodata.onrender.com/v1/catalog
 | `GET /v1/tourism/annual` | Arrivals, receipts (WDI) |
 | `GET /v1/aid/annual` | Net ODA, ODA % GNI (WDI) |
 | `GET /v1/gender/annual` | Women parliament, female LFPR, parity (WDI) |
+| `GET /v1/indicators/annual?country=&indicator=` | SDG/NDP indicators (WDI + UNSD) |
 | `GET /v1/geospatial/boundaries` | HDX COD-AB metadata |
 | `GET /v1/geospatial/markets/geojson` | 486 markets as GeoJSON |
 | `GET /health` | Dataset coverage + data provenance |
@@ -151,6 +152,8 @@ $ curl sokodata.onrender.com/v1/catalog
 | `POST /webhooks/whatsapp` | WhatsApp Cloud API incoming messages |
 | `GET /v1/export/datasets` | List all exportable datasets |
 | `GET /v1/export/{dataset_id}` | Export dataset (CSV, Parquet, GeoJSON) |
+
+All annual endpoints accept an optional `country=` filter (ISO2 or ISO3, e.g. `ZW` or `ZWE`) and return `country` in each row.
 
 Interactive OpenAPI docs ship at `/docs` when the server runs.
 
@@ -372,7 +375,7 @@ SokoData is designed to meet [Digital Public Goods Standard](https://digitalpubl
 ## Development
 
 ```bash
-pip install -e ".[dev]"          # 47 tests: cleaning rules, warehouse, API, analytics, commons
+pip install -e ".[dev]"          # 70 tests: cleaning rules, warehouse, API, analytics, commons
 # for PDF extraction:
 pip install -e ".[dev,pdf]"
 ruff check .          # lint

@@ -8,6 +8,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from sokodata.config import normalize_country
 from sokodata.datasets.markets.analysis.seasonal import anomalies, seasonal_baseline
 
 router = APIRouter(prefix="/analyze", tags=["analyze"])
@@ -68,34 +69,30 @@ def _load_table(
     end: Date | None = None,
     admin1: str | None = None,
 ) -> pd.DataFrame:
-    """Load a table with optional filters."""
+    """Load a table with optional filters (only columns the table has)."""
+    cols = pd.read_sql(f"PRAGMA table_info({table})", conn)["name"].tolist()
+    if not cols:
+        return pd.DataFrame()
     sql = f"SELECT * FROM {table}"
     params = []
     where = []
 
-    # Check if table has country column
-    if country:
-        # First check if table has country column
-        cols = pd.read_sql(f"PRAGMA table_info({table})", conn)["name"].tolist()
-        if "country" in cols:
-            where.append("country = ?")
-            params.append(country.upper())
-
-    if start:
+    if country and "country" in cols:
+        where.append("country = ?")
+        params.append(normalize_country(country))
+    if start and "date" in cols:
         where.append("date >= ?")
         params.append(start.isoformat())
-    if end:
+    if end and "date" in cols:
         where.append("date <= ?")
         params.append(end.isoformat())
-    if admin1:
+    if admin1 and "admin1" in cols:
         where.append("admin1 = ?")
         params.append(admin1)
 
     if where:
         sql += " WHERE " + " AND ".join(where)
 
-    # Check if table has date column for ordering
-    cols = pd.read_sql(f"PRAGMA table_info({table})", conn)["name"].tolist()
     if "date" in cols:
         sql += " ORDER BY date"
 
@@ -111,58 +108,6 @@ def list_joinable_datasets():
         ],
         "common_join_keys": DEFAULT_JOIN_KEYS,
     }
-
-
-def _detect_join_keys(left_df: pd.DataFrame, right_df: pd.DataFrame) -> list[str]:
-    """Detect common columns between two dataframes that could be join keys."""
-    left_cols = set(left_df.columns)
-    right_cols = set(right_df.columns)
-    common = left_cols.intersection(right_cols)
-    # Prefer standard join keys
-    preferred = ["country", "date", "admin1", "admin2", "market_id"]
-    return [c for c in preferred if c in common] or list(common)
-
-
-def _load_table(
-    conn,
-    table: str,
-    country: str | None = None,
-    start: Date | None = None,
-    end: Date | None = None,
-    admin1: str | None = None,
-) -> pd.DataFrame:
-    """Load a table with optional filters."""
-    sql = f"SELECT * FROM {table}"
-    params = []
-    where = []
-
-    # Check if table has country column
-    if country:
-        # First check if table has country column
-        cols = pd.read_sql(f"PRAGMA table_info({table})", conn)["name"].tolist()
-        if "country" in cols:
-            where.append("country = ?")
-            params.append(country.upper())
-
-    if start:
-        where.append("date >= ?")
-        params.append(start.isoformat())
-    if end:
-        where.append("date <= ?")
-        params.append(end.isoformat())
-    if admin1:
-        where.append("admin1 = ?")
-        params.append(admin1)
-
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-
-    # Check if table has date column for ordering
-    cols = pd.read_sql(f"PRAGMA table_info({table})", conn)["name"].tolist()
-    if "date" in cols:
-        sql += " ORDER BY date"
-
-    return pd.read_sql(sql, conn, params=params)
 
 
 @router.post("/join")
@@ -588,7 +533,7 @@ def forecast(
     table: str = Query(..., description="Table name"),
     column: str = Query(..., description="Column to forecast"),
     horizon: int = Query(default=30, ge=1, le=365, description="Forecast horizon (days)"),
-    periods: int = Query(default=365, description="Seasonal period (days)"),
+    periods: int = Query(default=365, ge=1, le=3660, description="Seasonal period (days)"),
     n_harmonics: int = Query(default=3, ge=1, le=10),
     country: str | None = Query(default=None, max_length=3),
     start: Date | None = Query(default=None),
@@ -613,8 +558,8 @@ def forecast(
             df,
             column,
             date_col="date",
-            periods=365,  # Use 365 for daily data
-            n_harmonics=3,
+            periods=periods,
+            n_harmonics=n_harmonics,
         )
 
         if "error" in result:
